@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HAVEN — Luxury Architectural Real Estate & Private Estates</title>
+  
+  <!-- Meta & Branding -->
+  <meta name="description" content="Discover thoughtfully designed homes, extraordinary spaces and places worth calling your own across Surat, Ahmedabad, Mumbai and Vadodara.">
+  <meta name="theme-color" content="#162C27">
+
+  <!-- Google Fonts: Playfair Display & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&display=swap" rel="stylesheet">
+
+  <!-- Leaflet CSS for Interactive Map View -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+
+  <!-- Main Luxury Architectural Stylesheet -->
+  <link rel="stylesheet" href="assets/css/styles.css">
+
+  <!-- React 18 & ReactDOM via CDN -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  
+  <!-- Babel Standalone for JSX compilation in browser -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body>
+
+  <!-- React Root Container -->
+  <div id="root">
+    <!-- Initial Loading State while React mounts -->
+    <div style="min-height: 100vh; background: #0E1D19; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #E8E1D4;">
+      <div style="width: 50px; height: 50px; border: 2px solid #B78B5C; border-radius: 2px; display: flex; align-items: center; justify-content: center; font-family: 'Playfair Display', serif; font-size: 1.8rem; color: #B78B5C; margin-bottom: 1.5rem;">
+        H
+      </div>
+      <h2 style="font-family: 'Playfair Display', serif; font-size: 1.8rem; letter-spacing: 0.2em; color: #FAF9F6; margin-bottom: 0.5rem;">HAVEN</h2>
+      <p style="font-size: 0.8rem; letter-spacing: 0.2em; text-transform: uppercase; color: #B78B5C;">Loading Architectural Sanctuary...</p>
+    </div>
+  </div>
+
+  <!-- Leaflet Map JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+  <!-- Firebase v10 Compat SDK (Auth + Cloud Firestore) -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="assets/js/firebase-config.js"></script>
+
+  <!-- Properties Data Store (Fallback & Seed Data) -->
+  <script src="assets/js/properties-data.js"></script>
+
+  <!-- React Application Component (JSX compiled via Babel) -->
+  <script type="text/babel" src="assets/js/react-app.js"></script>
+</body>
+</html>

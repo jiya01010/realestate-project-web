@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HAVEN — Executive Admin Portal (Restricted)</title>
+  
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#0E1D19">
+
+  <!-- Google Fonts: Playfair Display & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&display=swap" rel="stylesheet">
+
+  <!-- Main Stylesheet -->
+  <link rel="stylesheet" href="assets/css/styles.css">
+
+  <!-- React 18 & ReactDOM via CDN -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <style>
+    body {
+      background: #08110F;
+      color: var(--haven-beige-light);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    .admin-standalone-container {
+      max-width: 1200px;
+      margin: 2rem auto;
+      padding: 0 1.5rem;
+      width: 100%;
+      flex-grow: 1;
+    }
+    .admin-notice-success {
+      background: #E8F8F5;
+      color: #0E6251;
+      border: 1px solid #A3E4D7;
+      border-radius: var(--radius-sm);
+      padding: 0.85rem 1.1rem;
+      font-size: 0.85rem;
+      text-align: left;
+      margin-top: 0.75rem;
+    }
+    .admin-cloud-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-size: 0.72rem;
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      background: rgba(39, 174, 96, 0.16);
+      color: #6EE7B7;
+      border: 1px solid rgba(110, 231, 183, 0.35);
+      margin-top: 4px;
+    }
+    .admin-link-btn {
+      background: none;
+      border: none;
+      color: var(--haven-gold);
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: underline;
+      padding: 0;
+    }
+    .admin-link-btn:hover {
+      color: var(--haven-green-deep);
+    }
+  </style>
+</head>
+<body>
+
+  <div id="admin-root"></div>
+
+  <!-- Firebase v10 Compat SDK (Auth + Cloud Firestore) -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="assets/js/firebase-config.js"></script>
+
+  <!-- Properties Sample/Seed Data -->
+  <script src="assets/js/properties-data.js"></script>
+
+  <!-- Admin React Script -->
+  <script type="text/babel">
+    const { useState, useEffect, useMemo } = React;
+    const fb = window.havenFirebase;
+    const AUTHORIZED_ADMIN_EMAIL = fb ? fb.ADMIN_EMAIL : "valangarmayuri@gmail.com";
+
+    function formatDate(inq) {
+      if (inq.date) return inq.date;
+      if (inq.createdAtMs) return new Date(inq.createdAtMs).toLocaleDateString("en-IN");
+      return "—";
+    }
+
+    function AdminStandaloneApp() {
+      const [authLoading, setAuthLoading] = useState(true);
+      const [adminUser, setAdminUser] = useState(null);
+
+      const [emailInput, setEmailInput] = useState("");
+      const [passInput, setPassInput] = useState("");
+      const [errorMsg, setErrorMsg] = useState("");
+      const [statusMsg, setStatusMsg] = useState("");
+      const [busy, setBusy] = useState(false);
+
+      const [activeTab, setActiveTab] = useState("properties");
+
+      const [properties, setProperties] = useState([]);
+      const [cloudEmpty, setCloudEmpty] = useState(false);
+      const [propsLoading, setPropsLoading] = useState(true);
+
+      const [inquiries, setInquiries] = useState([]);
+      const [inqError, setInqError] = useState("");
+
+      // Change Password Form State
+      const [curPass, setCurPass] = useState("");
+      const [newPass, setNewPass] = useState("");
+      const [confirmPass, setConfirmPass] = useState("");
+      const [pwError, setPwError] = useState("");
+      const [pwSuccess, setPwSuccess] = useState("");
+
+      // Real Firebase Auth Listener
+      useEffect(() => {
+        if (!fb) {
+          setErrorMsg("Firebase SDK failed to load. Please check your internet connection and refresh.");
+          setAuthLoading(false);
+          return;
+        }
+        const unsub = fb.onAdminAuthChange((user) => {
+          setAdminUser(user);
+          setAuthLoading(false);
+        });
+        return () => unsub();
+      }, []);
+
+      // Real-time Properties Listener (Cloud Firestore)
+      useEffect(() => {
+        if (!fb) return;
+        const unsub = fb.subscribeProperties(
+          (list, isEmpty) => {
+            setProperties(list);
+            setCloudEmpty(isEmpty);
+            setPropsLoading(false);
+          },
+          (err) => {
+            setErrorMsg(fb.formatFirestoreError(err));
+            setPropsLoading(false);
+          }
+        );
+        return () => unsub();
+      }, []);
+
+      // Real-time Inquiries Listener (Admin Only)
+      useEffect(() => {
+        if (!fb || !adminUser) {
+          setInquiries([]);
+          return;
+        }
+        setInqError("");
+        const unsub = fb.subscribeInquiries(
+          (list) => setInquiries(list),
+          (err) => setInqError(fb.formatFirestoreError(err))
+        );
+        return () => unsub();
+      }, [adminUser]);
+
+      const [newProp, setNewProp] = useState({
+        name: "",
+        tagline: "",
+        price: "",
+        purpose: "buy",
+        type: "Modern Villa",
+        city: "Surat",
+        locality: "",
+        address: "",
+        bedrooms: "4",
+        bathrooms: "4",
+        areaSqFt: "5500",
+        yearBuilt: "2026",
+        facing: "East",
+        parking: "3 Cars",
+        furnishing: "Fully Furnished Designer",
+        reraId: "PR/GJ/2026/001",
+        imageUrl: "assets/images/hero-villa.jpg",
+        description: "",
+        amenities: "Private Heated Infinity Pool, Smart Creston Home Automation, Italian Marble, Wine Cellar",
+        featured: true,
+        exclusive: true,
+        lifestyle: "Private Retreats"
+      });
+
+      const handleLogin = async (e) => {
+        e.preventDefault();
+        setErrorMsg("");
+        setStatusMsg("");
+        if (!fb) {
+          setErrorMsg("Firebase is not initialized.");
+          return;
+        }
+        setBusy(true);
+        try {
+          await fb.signInAdmin(emailInput, passInput);
+          setEmailInput("");
+          setPassInput("");
+        } catch (err) {
+          setErrorMsg(fb.formatAuthError(err));
+          setPassInput("");
+        } finally {
+          setBusy(false);
+        }
+      };
+
+      const handleForgotPassword = async () => {
+        setErrorMsg("");
+        setStatusMsg("");
+        const targetEmail = (emailInput || AUTHORIZED_ADMIN_EMAIL).trim().toLowerCase();
+        if (targetEmail !== AUTHORIZED_ADMIN_EMAIL) {
+          setErrorMsg(`Password reset is only available for ${AUTHORIZED_ADMIN_EMAIL}.`);
+          return;
+        }
+        setBusy(true);
+        try {
+          await fb.sendAdminPasswordReset(targetEmail);
+          setStatusMsg(`Password reset link sent to ${targetEmail}. Please check your Gmail inbox (and Spam folder).`);
+        } catch (err) {
+          setErrorMsg(fb.formatAuthError(err));
+        } finally {
+          setBusy(false);
+        }
+      };
+
+      const handleLogout = async () => {
+        if (fb) await fb.signOutAdmin();
+        setStatusMsg("");
+        setErrorMsg("");
+      };
+
+      const handleSeedSamples = async () => {
+        if (!fb) return;
+        setBusy(true);
+        setStatusMsg("");
+        setErrorMsg("");
+        try {
+          const count = await fb.seedSampleProperties(PROPERTIES_DATA);
+          setStatusMsg(`Uploaded ${count} curated luxury estates to Cloud Firestore! They are now live across all devices.`);
+        } catch (err) {
+          setErrorMsg(fb.formatFirestoreError(err));
+        } finally {
+          setBusy(false);
+        }
+      };
+
+      const handleAddProperty = async (e) => {
+        e.preventDefault();
+        if (!fb) return;
+        const priceNum = parseFloat(newProp.price);
+        if (!priceNum || priceNum <= 0) {
+          setErrorMsg("Please enter a valid numerical price in INR.");
+          return;
+        }
+        const priceDisplayStr = priceNum >= 10000000
+          ? `₹${(priceNum / 10000000).toFixed(2)} Cr`
+          : `₹${(priceNum / 100000).toFixed(2)} Lakh`;
+
+        const created = {
+          id: `haven-custom-${Date.now()}`,
+          name: newProp.name.trim(),
+          tagline: newProp.tagline.trim() || "Bespoke architectural residence",
+          featured: newProp.featured,
+          exclusive: newProp.exclusive,
+          lifestyle: newProp.lifestyle,
+          purpose: newProp.purpose,
+          type: newProp.type,
+          price: priceNum,
+          priceDisplay: priceDisplayStr,
+          rentPriceDisplay: newProp.purpose === "rent" ? priceDisplayStr + " / mo" : null,
+          city: newProp.city,
+          locality: newProp.locality.trim(),
+          address: newProp.address.trim() || `${newProp.locality.trim()}, ${newProp.city}, ${newProp.city === "Mumbai" ? "Maharashtra" : "Gujarat"}`,
+          bedrooms: parseInt(newProp.bedrooms, 10) || 4,
+          bathrooms: parseInt(newProp.bathrooms, 10) || 4,
+          areaSqFt: parseInt(newProp.areaSqFt, 10) || 4000,
+          yearBuilt: parseInt(newProp.yearBuilt, 10) || 2026,
+          facing: newProp.facing,
+          parking: newProp.parking,
+          furnishing: newProp.furnishing,
+          reraId: newProp.reraId,
+          coordinates: newProp.city === "Surat" ? { lat: 21.1702, lng: 72.8311 } :
+                       newProp.city === "Ahmedabad" ? { lat: 23.0225, lng: 72.5714 } :
+                       newProp.city === "Mumbai" ? { lat: 19.0760, lng: 72.8777 } :
+                       { lat: 22.3072, lng: 73.1812 },
+          images: [newProp.imageUrl.trim() || "assets/images/hero-villa.jpg", "assets/images/featured-villa.jpg"],
+          description: newProp.description.trim() || "An exceptional private architectural residence curated via HAVEN Executive Portal.",
+          amenities: newProp.amenities.split(",").map(a => a.trim()).filter(Boolean),
+          floorPlan: {
+            levels: 2,
+            rooms: `${newProp.bedrooms} Bedrooms + Private Living Pavilion`,
+            highlights: "Grand cantilevered terraces and natural cross-ventilation"
+          },
+          nearby: [
+            { name: "Executive Club", distance: "2 km", time: "5 mins" },
+            { name: "Airport", distance: "8 km", time: "15 mins" }
+          ]
+        };
+
+        setBusy(true);
+        setErrorMsg("");
+        setStatusMsg("");
+        try {
+          await fb.saveProperty(created);
+          setActiveTab("properties");
+          setStatusMsg(`Estate "${created.name}" published live to Cloud Firestore!`);
+          setNewProp({
+            name: "", tagline: "", price: "", purpose: "buy", type: "Modern Villa",
+            city: "Surat", locality: "", address: "", bedrooms: "4", bathrooms: "4",
+            areaSqFt: "5500", yearBuilt: "2026", facing: "East", parking: "3 Cars",
+            furnishing: "Fully Furnished Designer", reraId: "PR/GJ/2026/001",
+            imageUrl: "assets/images/hero-villa.jpg", description: "",
+            amenities: "Private Heated Infinity Pool, Smart Creston Home Automation, Italian Marble, Wine Cellar",
+            featured: true, exclusive: true, lifestyle: "Private Retreats"
+          });
+        } catch (err) {
+          setErrorMsg(fb.formatFirestoreError(err));
+        } finally {
+          setBusy(false);
+        }
+      };
+
+      const handleDelete = async (id, name) => {
+        if (!fb || !confirm(`Remove "${name}" permanently from live cloud listings?`)) return;
+        try {
+          await fb.deleteProperty(id);
+          setStatusMsg(`Removed "${name}" from Cloud Firestore.`);
+        } catch (err) {
+          setErrorMsg(fb.formatFirestoreError(err));
+        }
+      };
+
+      const toggleFeatured = async (prop) => {
+        if (!fb) return;
+        try {
+          await fb.updateProperty(prop.id, { featured: !prop.featured });
+        } catch (err) {
+          setErrorMsg(fb.formatFirestoreError(err));
+        }
+      };
+
+      const handleDeleteInquiry = async (id, clientName) => {
+        if (!fb || !confirm(`Delete inquiry from "${clientName}"?`)) return;
+        try {
+          await fb.deleteInquiry(id);
+        } catch (err) {
+          setErrorMsg(fb.formatFirestoreError(err));
+        }
+      };
+
+      const handleChangePassword = async (e) => {
+        e.preventDefault();
+        setPwError("");
+        setPwSuccess("");
+        if (newPass.length < 6) {
+          setPwError("New password must be at least 6 characters long.");
+          return;
+        }
+        if (newPass !== confirmPass) {
+          setPwError("New password and Confirm password do not match.");
+          return;
+        }
+        setBusy(true);
+        try {
+          await fb.changeAdminPassword(curPass, newPass);
+          setPwSuccess("Password updated securely in Firebase Authentication!");
+          setCurPass("");
+          setNewPass("");
+          setConfirmPass("");
+        } catch (err) {
+          setPwError(fb.formatAuthError(err));
+        } finally {
+          setBusy(false);
+        }
+      };
+
+      const totalValueCr = useMemo(() => {
+        const sum = properties.reduce((acc, p) => acc + (p.price || 0), 0);
+        return (sum / 10000000).toFixed(2);
+      }, [properties]);
+
+      return (
+        <div>
+          {/* Header */}
+          <header style={{ background: "#0E1D19", borderBottom: "1px solid var(--haven-border-gold)", padding: "1.2rem 2rem", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1rem" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
+              <div className="brand-monogram">H</div>
+              <div>
+                <h2 style={{ fontSize: "1.3rem", color: "var(--haven-white)", margin: 0 }}>HAVEN Executive Governance</h2>
+                <div style={{ fontSize: "0.75rem", color: "var(--haven-gold)" }}>Restricted Portal: {AUTHORIZED_ADMIN_EMAIL}</div>
+                <div className="admin-cloud-pill">● Firebase Live Cloud Connected</div>
+              </div>
+            </div>
+
+            <div style={{ display: "flex", gap: "1rem", alignItems: "center" }}>
+              <a href="index.html" style={{ color: "var(--haven-beige-light)", fontSize: "0.85rem", textDecoration: "none", padding: "0.4rem 0.9rem", border: "1px solid var(--haven-border-subtle)", borderRadius: 4 }}>
+                ← View Customer Website
+              </a>
+              {adminUser && (
+                <button onClick={handleLogout} className="admin-btn-action admin-btn-delete" style={{ padding: "0.5rem 1rem" }}>
+                  Log Out
+                </button>
+              )}
+            </div>
+          </header>
+
+          <main className="admin-standalone-container">
+            {authLoading ? (
+              <div style={{ textAlign: "center", padding: "5rem 1rem", color: "var(--haven-gold)" }}>
+                Verifying Firebase authentication session...
+              </div>
+            ) : !adminUser ? (
+              <div style={{ maxWidth: 480, margin: "4rem auto", background: "var(--haven-white)", color: "var(--haven-text-main)", padding: "2.5rem", borderRadius: "var(--radius-lg)", boxShadow: "0 20px 50px rgba(0,0,0,0.5)" }}>
+                <div style={{ textAlign: "center", marginBottom: "1.5rem" }}>
+                  <div className="brand-monogram" style={{ margin: "0 auto 0.8rem auto" }}>H</div>
+                  <h3 style={{ color: "var(--haven-green-deep)", fontSize: "1.5rem" }}>Executive Authentication</h3>
+                  <p style={{ fontSize: "0.85rem", color: "var(--haven-text-muted)" }}>
+                    Protected by Google Firebase Auth. Strictly restricted to <strong>{AUTHORIZED_ADMIN_EMAIL}</strong>.
+                  </p>
+                </div>
+
+                <form onSubmit={handleLogin} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+                  <div className="search-field" style={{ border: "1px solid var(--haven-border-subtle)", background: "var(--haven-ivory)" }}>
+                    <label style={{ color: "var(--haven-green-deep)" }}>Admin Email Address</label>
+                    <input
+                      type="email"
+                      value={emailInput}
+                      onChange={(e) => setEmailInput(e.target.value)}
+                      placeholder="valangarmayuri@gmail.com"
+                      required
+                      style={{ color: "var(--haven-text-main)" }}
+                    />
+                  </div>
+
+                  <div className="search-field" style={{ border: "1px solid var(--haven-border-subtle)", background: "var(--haven-ivory)" }}>
+                    <label style={{ color: "var(--haven-green-deep)" }}>Password</label>
+                    <input
+                      type="password"
+                      value={passInput}
+                      onChange={(e) => setPassInput(e.target.value)}
+                      placeholder="••••••••••••"
+                      required
+                      style={{ color: "var(--haven-text-main)" }}
+                    />
+                  </div>
+
+                  {errorMsg && <div className="admin-alert-denied">{errorMsg}</div>}
+                  {statusMsg && <div className="admin-notice-success">{statusMsg}</div>}
+
+                  <button type="submit" disabled={busy} className="btn-dark" style={{ width: "100%", justifyContent: "center", marginTop: "0.5rem", opacity: busy ? 0.7 : 1 }}>
+                    {busy ? "Verifying..." : "Authenticate Administrator"}
+                  </button>
+
+                  <div style={{ textAlign: "center", marginTop: "0.3rem" }}>
+                    <button type="button" className="admin-link-btn" onClick={handleForgotPassword} disabled={busy}>
+                      Forgot Password? Send Reset Link to Gmail
+                    </button>
+                  </div>
+                </form>
+              </div>
+            ) : (
+              <div style={{ background: "var(--haven-white)", color: "var(--haven-text-main)", borderRadius: "var(--radius-lg)", overflow: "hidden", boxShadow: "0 25px 60px rgba(0,0,0,0.5)" }}>
+                {/* Tabs */}
+                <div className="admin-tabs-nav" style={{ flexWrap: "wrap" }}>
+                  <button className={`admin-tab-btn ${activeTab === 'properties' ? 'active' : ''}`} onClick={() => setActiveTab("properties")}>
+                    All Properties ({properties.length})
+                  </button>
+                  <button className={`admin-tab-btn ${activeTab === 'add' ? 'active' : ''}`} onClick={() => setActiveTab("add")}>
+                    + Add New Estate
+                  </button>
+                  <button className={`admin-tab-btn ${activeTab === 'inquiries' ? 'active' : ''}`} onClick={() => setActiveTab("inquiries")}>
+                    Client Leads ({inquiries.length})
+                  </button>
+                  <button className={`admin-tab-btn ${activeTab === 'security' ? 'active' : ''}`} onClick={() => setActiveTab("security")}>
+                    Security & Password
+                  </button>
+                </div>
+
+                <div className="admin-dashboard-content">
+                  {errorMsg && <div className="admin-alert-denied" style={{ marginBottom: "1rem" }}>{errorMsg}</div>}
+                  {statusMsg && <div className="admin-notice-success" style={{ marginBottom: "1rem" }}>{statusMsg}</div>}
+
+                  {/* Summary Metric Cards */}
+                  <div className="admin-stats-summary">
+                    <div className="admin-stat-box">
+                      <span style={{ fontSize: "0.75rem", textTransform: "uppercase", color: "var(--haven-text-muted)" }}>Cloud Portfolio Value</span>
+                      <div className="admin-stat-val">₹{totalValueCr} Cr</div>
+                      <span style={{ fontSize: "0.75rem", color: "#27AE60" }}>Live Firestore Total</span>
+                    </div>
+
+                    <div className="admin-stat-box">
+                      <span style={{ fontSize: "0.75rem", textTransform: "uppercase", color: "var(--haven-text-muted)" }}>Cloud Listings</span>
+                      <div className="admin-stat-val">{properties.length}</div>
+                      <span style={{ fontSize: "0.75rem", color: "var(--haven-gold)" }}>Synced to all devices</span>
+                    </div>
+
+                    <div className="admin-stat-box">
+                      <span style={{ fontSize: "0.75rem", textTransform: "uppercase", color: "var(--haven-text-muted)" }}>Client Leads</span>
+                      <div className="admin-stat-val">{inquiries.length}</div>
+                      <span style={{ fontSize: "0.75rem", color: "#2980B9" }}>Real-time Inquiries</span>
+                    </div>
+
+                    <div className="admin-stat-box">
+                      <span style={{ fontSize: "0.75rem", textTransform: "uppercase", color: "var(--haven-text-muted)" }}>Administrator</span>
+                      <div style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--haven-green-deep)", marginTop: 6 }}>Mayuri Valangar</div>
+                      <span style={{ fontSize: "0.72rem", color: "var(--haven-gold)" }}>{adminUser.email}</span>
+                    </div>
+                  </div>
+
+                  {/* TAB 1: LIST PROPERTIES */}
+                  {activeTab === 'properties' && (
+                    <div>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.2rem", flexWrap: "wrap", gap: "0.8rem" }}>
+                        <h4 style={{ fontSize: "1.2rem", color: "var(--haven-green-deep)" }}>Live Cloud Estates</h4>
+                        <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
+                          {cloudEmpty && (
+                            <button className="btn-dark" onClick={handleSeedSamples} disabled={busy} style={{ padding: "0.6rem 1.1rem" }}>
+                              {busy ? "Uploading..." : "Upload 12 Sample Estates to Cloud"}
+                            </button>
+                          )}
+                          <button className="btn-primary" onClick={() => setActiveTab("add")} style={{ padding: "0.6rem 1.2rem" }}>
+                            + Add New Estate
+                          </button>
+                        </div>
+                      </div>
+
+                      {propsLoading ? (
+                        <p style={{ padding: "2rem", textAlign: "center", color: "var(--haven-text-muted)" }}>Loading estates from Cloud Firestore...</p>
+                      ) : properties.length === 0 ? (
+                        <div style={{ textAlign: "center", padding: "3rem 1rem", background: "var(--haven-ivory)", borderRadius: "var(--radius-md)", border: "1px dashed var(--haven-border-gold)" }}>
+                          <h4 style={{ color: "var(--haven-green-deep)", marginBottom: "0.5rem" }}>Your Firestore database is empty</h4>
+                          <p style={{ color: "var(--haven-text-muted)", fontSize: "0.88rem", marginBottom: "1.2rem" }}>
+                            Click below once to import all 12 luxury properties across Surat, Ahmedabad, Mumbai & Vadodara into your live cloud database.
+                          </p>
+                          <button className="btn-primary" onClick={handleSeedSamples} disabled={busy}>
+                            {busy ? "Uploading..." : "Import 12 Sample Estates to Cloud"}
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="admin-table-wrap">
+                          <table className="admin-table">
+                            <thead>
+                              <tr>
+                                <th>Preview</th>
+                                <th>Estate Name & Locality</th>
+                                <th>City</th>
+                                <th>Price (INR)</th>
+                                <th>Beds / Sq.Ft</th>
+                                <th>Type</th>
+                                <th>Featured</th>
+                                <th>Actions</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {properties.map(p => (
+                                <tr key={p.id}>
+                                  <td>
+                                    <img src={(p.images && p.images[0]) || "assets/images/hero-villa.jpg"} alt={p.name} className="admin-thumb" />
+                                  </td>
+                                  <td>
+                                    <strong style={{ color: "var(--haven-green-deep)" }}>{p.name}</strong>
+                                    <div style={{ fontSize: "0.75rem", color: "var(--haven-text-muted)" }}>{p.locality}</div>
+                                  </td>
+                                  <td>{p.city}</td>
+                                  <td style={{ fontFamily: "var(--font-serif)", fontWeight: 600, color: "var(--haven-gold)" }}>
+                                    {p.priceDisplay}
+                                  </td>
+                                  <td>{p.bedrooms} BHK / {p.areaSqFt} sq.ft</td>
+                                  <td>
+                                    <span className="haven-badge" style={{ fontSize: "0.68rem" }}>{p.type}</span>
+                                  </td>
+                                  <td>
+                                    <button
+                                      onClick={() => toggleFeatured(p)}
+                                      style={{ background: p.featured ? "var(--haven-gold)" : "var(--haven-beige)", color: "#000", padding: "3px 8px", borderRadius: 4, fontSize: "0.72rem", fontWeight: 600 }}
+                                    >
+                                      {p.featured ? "Featured ★" : "Standard"}
+                                    </button>
+                                  </td>
+                                  <td>
+                                    <button className="admin-btn-action admin-btn-delete" onClick={() => handleDelete(p.id, p.name)}>
+                                      Delete
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* TAB 2: ADD PROPERTY */}
+                  {activeTab === 'add' && (
+                    <div style={{ maxWidth: 840, margin: "0 auto" }}>
+                      <h3 style={{ fontSize: "1.4rem", color: "var(--haven-green-deep)", marginBottom: "0.5rem" }}>
+                        Curate & Publish a New Luxury Estate
+                      </h3>
+                      <p style={{ color: "var(--haven-text-muted)", fontSize: "0.88rem", marginBottom: "1.5rem" }}>
+                        Saves straight to Google Cloud Firestore and appears live for every visitor on all devices.
+                      </p>
+
+                      <form onSubmit={handleAddProperty} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+                        <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: "1rem" }}>
+                          <div className="search-field" style={{ border: "1px solid var(--haven-border-subtle)", background: "var(--haven-ivory)" }}>
+                            <label style={{ color: "var(--haven-green-deep)" }}>Estate Name *</label>
+                            <input type="text" required value={newProp.name} onChange={(e) => setNewProp({ ...newProp, name: e.target.value })} placeholder="e.g. The Riverfront Glass Residence" style={{ color: "var(--haven-text-main)" }} />
+                          </div>
+
+                          <div className="search-field" style={{ border: "1px solid var(--haven-border-subtle)", background: "var(--haven-ivory)" }}>
+                            <label style={{ color: "var(--haven-green-deep)" }}>Price in INR (Numerical) *</label>
+                            <input type="number" required value={newProp.price} onChange={(e) => setNewProp({ ...newProp, price: e.target.value })} placeholder="e.g. 125000000 (for ₹12.50 Cr)" style={{ color: "var(--haven-text-main)" }} />
+                          </div>
+                        </div>
+
+                        <div className="search-field" style={{ border: "1px solid var(--haven-border-subtle)", background: "var(--haven-ivory)" }}>
+                          <label style={{ color: "var(--haven-green-deep)" }}>Architectural Tagline</label>
+                          <input type="text" value={newProp.tagline} onChange={(e) => setNewProp({ ...newProp, tagline: e.target.value })} placeholder="e.g. Cantilevered concrete pavilion framing the river horizon" style={{ color: "var(--haven-text-main)" }} />
+                        </div>
+
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "1rem" }}>
+                          <div className="search-field" style={{ border: "1px solid var(--haven-border-subtle)", background: "var(--haven-ivory)" }}>
+                            <label style={{ color: "var(--haven-green-deep)" }}>City *</label>
+                            <select value={newProp.city} onChange={(e) => setNewProp({ ...newProp, city: e.target.value })} style={{ color: "var(--haven-text-main)" }}>
+                              <option value="Surat">Surat, Gujarat</option>
+                              <option value="Ahmedabad">Ahmedabad, Gujarat</option>
+                              <option value="Mumbai">Mumbai, Maharashtra</option>
+                              <option value="Vadodara">Vadodara, Gujarat</option>
+                            </select>
+                          </div>
+
+                          <div className="search-field" style={{ border: "1px solid var(--haven-border-subtle)", background: "var(--haven-ivory)" }}>
+                            <label style={{ color: "var(--haven-green-deep)" }}>Locality / Area *</label>
+                            <input type="text" required value={newProp.locality} onChange={(e) => setNewProp({ ...newProp, locality: e.target.value })} placeholder="e.g. Dumas Road, Vesu..." style={{ color: "var(--haven-text-main)" }} />
+                          </div>
+
+                          <div className="search-field" style={{ border: "1px solid var(--haven-border-subtle)", background: "var(--haven-ivory)" }}>
+                            <label style={{ color: "var(--haven-green-deep)" }}>Architecture Type</label>
+                            <select value={newProp.type} onChange={(e) => setNewProp({ ...newProp, type: e.target.value })} style={{ color: "var(--haven-text-main)" }}>
+                              <option value="Modern Villa">Modern Villa</option>
+                              <option value="Penthouse">Sky Penthouse</option>
+                              <option value="Heritage Haveli">Heritage Haveli</option>
+                              <option value="Architectural Studio">Architectural Studio</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "1rem" }}>
+                          <div className="search-field" style={{ border: "1px solid var(--haven-border-subtle)", background: "var(--haven-ivory)" }}>
+                            <label style={{ color: "var(--haven-green-deep)" }}>Purpose</label>
+                            <select value={newProp.purpose} onChange={(e) => setNewProp({ ...newProp, purpose: e.target.value })} style={{ color: "var(--haven-text-main)" }}>
+                              <option value="buy">For Sale (Buy)</option>
+                              <option value="rent">For Rent (Lease)</option>
+                            </select>
+                          </div>
+                          <div className="search-field" style={{ border: "1px solid var(--haven-border-subtle)", background: "var(--haven-ivory)" }}>
+                            <label style={{ color: "var(--haven-green-deep)" }}>Bedrooms</label>
+                            <input type="number" value={newProp.bedrooms} onChange={(e) => setNewProp({ ...newProp, bedrooms: e.target.value })} style={{ color: "var(--haven-text-main)" }} />
+                          </div>
+                          <div className="search-field" style={{ border: "1px solid var(--haven-border-subtle)", background: "var(--haven-ivory)" }}>
+                            <label style={{ color: "var(--haven-green-deep)" }}>Bathrooms</label>
+                            <input type="number" value={newProp.bathrooms} onChange={(e) => setNewProp({ ...newProp, bathrooms: e.target.value })} style={{ color: "var(--haven-text-main)" }} />
+                          </div>
+                          <div className="search-field" style={{ border: "1px solid var(--haven-border-subtle)", background: "var(--haven-ivory)" }}>
+                            <label style={{ color: "var(--haven-green-deep)" }}>Area (Sq.Ft)</label>
+                            <input type="number" value={newProp.areaSqFt} onChange={(e) => setNewProp({ ...newProp, areaSqFt: e.target.value })} style={{ color: "var(--haven-text-main)" }} />
+                          </div>
+                        </div>
+
+                        <div className="search-field" style={{ border: "1px solid var(--haven-border-subtle)", background: "var(--haven-ivory)" }}>
+                          <label style={{ color: "var(--haven-green-deep)" }}>Property Image URL (or local path)</label>
+                          <input type="text" value={newProp.imageUrl} onChange={(e) => setNewProp({ ...newProp, imageUrl: e.target.value })} style={{ color: "var(--haven-text-main)" }} />
+                        </div>
+
+                        <div className="search-field" style={{ border: "1px solid var(--haven-border-subtle)", background: "var(--haven-ivory)" }}>
+                          <label style={{ color: "var(--haven-green-deep)" }}>Amenities (Comma separated)</label>
+                          <input type="text" value={newProp.amenities} onChange={(e) => setNewProp({ ...newProp, amenities: e.target.value })} style={{ color: "var(--haven-text-main)" }} />
+                        </div>
+
+                        <div className="search-field" style={{ border: "1px solid var(--haven-border-subtle)", background: "var(--haven-ivory)" }}>
+                          <label style={{ color: "var(--haven-green-deep)" }}>Architectural Description</label>
+                          <textarea rows="3" value={newProp.description} onChange={(e) => setNewProp({ ...newProp, description: e.target.value })} style={{ background: "transparent", border: "none", outline: "none", color: "var(--haven-text-main)" }}></textarea>
+                        </div>
+
+                        <button type="submit" disabled={busy} className="btn-primary" style={{ padding: "1rem", justifyContent: "center" }}>
+                          {busy ? "Publishing to Cloud..." : "Publish Estate Live"}
+                        </button>
+                      </form>
+                    </div>
+                  )}
+
+                  {/* TAB 3: LEADS */}
+                  {activeTab === 'inquiries' && (
+                    <div>
+                      <h4 style={{ fontSize: "1.2rem", color: "var(--haven-green-deep)", marginBottom: "1rem" }}>
+                        Live Client Showing Leads & Tour Requests
+                      </h4>
+
+                      {inqError && <div className="admin-alert-denied" style={{ marginBottom: "1rem" }}>{inqError}</div>}
+
+                      {inquiries.length === 0 ? (
+                        <div style={{ textAlign: "center", padding: "3rem 1rem", background: "var(--haven-ivory)", borderRadius: "var(--radius-md)", color: "var(--haven-text-muted)" }}>
+                          No client showing requests yet. Whenever a visitor books a showing on the website, it will appear here in real time.
+                        </div>
+                      ) : (
+                        <div className="admin-table-wrap">
+                          <table className="admin-table">
+                            <thead>
+                              <tr>
+                                <th>Client Name</th>
+                                <th>Phone</th>
+                                <th>Property Interested</th>
+                                <th>Preferred Date & Slot</th>
+                                <th>Tour Format</th>
+                                <th>Notes</th>
+                                <th>Actions</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {inquiries.map(inq => (
+                                <tr key={inq.id}>
+                                  <td>
+                                    <strong>{inq.clientName}</strong>
+                                    <div style={{ fontSize: "0.75rem", color: "var(--haven-text-muted)" }}>{inq.city || ""}</div>
+                                  </td>
+                                  <td>{inq.phone}</td>
+                                  <td style={{ color: "var(--haven-green-deep)", fontWeight: 600 }}>{inq.propertyName}</td>
+                                  <td>{formatDate(inq)} ({inq.timeSlot})</td>
+                                  <td><span className="lead-status-pill">{inq.tourType}</span></td>
+                                  <td style={{ fontSize: "0.8rem", maxWidth: 180 }}>{inq.notes || "—"}</td>
+                                  <td style={{ whiteSpace: "nowrap" }}>
+                                    <a
+                                      href={`https://wa.me/${String(inq.phone || "").replace(/[^0-9]/g, "")}?text=${encodeURIComponent(`Hello ${inq.clientName}, this is Mayuri Valangar from HAVEN Luxury Real Estate regarding your private tour request for ${inq.propertyName}.`)}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="btn-whatsapp-card"
+                                      style={{ marginRight: "0.4rem" }}
+                                    >
+                                      WhatsApp
+                                    </a>
+                                    <button className="admin-btn-action admin-btn-delete" onClick={() => handleDeleteInquiry(inq.id, inq.clientName)}>
+                                      Delete
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* TAB 4: SECURITY & PASSWORD */}
+                  {activeTab === 'security' && (
+                    <div style={{ maxWidth: 520, margin: "0 auto" }}>
+                      <h3 style={{ fontSize: "1.4rem", color: "var(--haven-green-deep)", marginBottom: "0.4rem" }}>
+                        Change Admin Password
+                      </h3>
+                      <p style={{ color: "var(--haven-text-muted)", fontSize: "0.88rem", marginBottom: "1.5rem" }}>
+                        Updates your encrypted password directly in Google Firebase Authentication across all devices.
+                      </p>
+
+                      <form onSubmit={handleChangePassword} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+                        <div className="search-field" style={{ border: "1px solid var(--haven-border-subtle)", background: "var(--haven-ivory)" }}>
+                          <label style={{ color: "var(--haven-green-deep)" }}>Current Password</label>
+                          <input type="password" required value={curPass} onChange={(e) => setCurPass(e.target.value)} placeholder="••••••••" style={{ color: "var(--haven-text-main)" }} />
+                        </div>
+
+                        <div className="search-field" style={{ border: "1px solid var(--haven-border-subtle)", background: "var(--haven-ivory)" }}>
+                          <label style={{ color: "var(--haven-green-deep)" }}>New Password (min 6 chars)</label>
+                          <input type="password" required minLength={6} value={newPass} onChange={(e) => setNewPass(e.target.value)} placeholder="••••••••" style={{ color: "var(--haven-text-main)" }} />
+                        </div>
+
+                        <div className="search-field" style={{ border: "1px solid var(--haven-border-subtle)", background: "var(--haven-ivory)" }}>
+                          <label style={{ color: "var(--haven-green-deep)" }}>Confirm New Password</label>
+                          <input type="password" required minLength={6} value={confirmPass} onChange={(e) => setConfirmPass(e.target.value)} placeholder="••••••••" style={{ color: "var(--haven-text-main)" }} />
+                        </div>
+
+                        {pwError && <div className="admin-alert-denied">{pwError}</div>}
+                        {pwSuccess && <div className="admin-notice-success">{pwSuccess}</div>}
+
+                        <button type="submit" disabled={busy} className="btn-dark" style={{ justifyContent: "center", padding: "0.9rem" }}>
+                          {busy ? "Updating..." : "Update Password in Firebase"}
+                        </button>
+                      </form>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </main>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById("admin-root"));
+    root.render(<AdminStandaloneApp />);
+  </script>
+</body>
+</html>
